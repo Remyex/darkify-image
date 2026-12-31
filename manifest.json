@@ -1,0 +1,10 @@
+{
+	"id": "darkify-image",
+	"name": "Darkify Image",
+	"version": "1.0.0",
+	"minAppVersion": "0.15.0",
+	"description": "Invert image colors or remove black backgrounds directly inside Obsidian notes for Dark Mode.",
+	"author": "Remyex",
+	"authorUrl": "https://github.com/Remyex",
+	"isDesktopOnly": false
+}
