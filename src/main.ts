@@ -110,14 +110,17 @@ export default class EditPicture extends Plugin {
             const spaceIndex = rawTarget.indexOf(" ");
             const targetPath = spaceIndex !== -1 ? rawTarget.substring(0, spaceIndex) : rawTarget;
             const trailing = spaceIndex !== -1 ? rawTarget.substring(spaceIndex) : "";
-            imagePath = targetPath.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+            const cleanedTarget = targetPath.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+            const hashIndex = cleanedTarget.indexOf("#");
+            imagePath = hashIndex !== -1 ? cleanedTarget.substring(0, hashIndex) : cleanedTarget;
+            const subpath = hashIndex !== -1 ? cleanedTarget.substring(hashIndex) : "";
 
             try {
                 imagePath = decodeURIComponent(imagePath);
             } catch {
                 // Ignore decoding failure
             }
-            newLinkBuilder = (newPath: string) => `${excl}[${altText}](${newPath.replace(/ /g, "%20")}${trailing})`;
+            newLinkBuilder = (newPath: string) => `${excl}[${altText}](${newPath.replace(/ /g, "%20")}${subpath}${trailing})`;
 
         } else if (wikiMatch) {
             originalMatchText = wikiMatch[0];
@@ -126,11 +129,14 @@ export default class EditPicture extends Plugin {
             const pipeIndex = rawTarget.indexOf("|");
             const targetPath = pipeIndex !== -1 ? rawTarget.substring(0, pipeIndex) : rawTarget;
             const trailing = pipeIndex !== -1 ? rawTarget.substring(pipeIndex) : "";
-            imagePath = targetPath.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+            const cleanedTarget = targetPath.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+            const hashIndex = cleanedTarget.indexOf("#");
+            imagePath = hashIndex !== -1 ? cleanedTarget.substring(0, hashIndex) : cleanedTarget;
+            const subpath = hashIndex !== -1 ? cleanedTarget.substring(hashIndex) : "";
 
             newLinkBuilder = (newPath: string, newFileName: string) => {
                 const target = imagePath.includes("/") ? newPath : newFileName;
-                return `${excl}[[${target}${trailing}]]`;
+                return `${excl}[[${target}${subpath}${trailing}]]`;
             };
         } else {
             return;
