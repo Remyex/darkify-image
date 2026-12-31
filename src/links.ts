@@ -254,31 +254,6 @@ export function extractLinks(text: string): ParsedLink[] {
 	return links;
 }
 
-function getPathExtension(path: string): string {
-	const lastSlash = path.lastIndexOf('/');
-	const fileName = lastSlash !== -1 ? path.substring(lastSlash + 1) : path;
-	const lastDot = fileName.lastIndexOf('.');
-	if (lastDot <= 0) return '';
-	return fileName.substring(lastDot + 1).toLowerCase();
-}
-
-export function pickTargetLink(
-	links: ParsedLink[],
-	supportedExtensions: ReadonlySet<string>,
-): ParsedLink | null {
-	if (links.length === 0) return null;
-
-	const localSupported = links.find(
-		(link) => !isExternalUrl(link.imagePath) && supportedExtensions.has(getPathExtension(link.imagePath)),
-	);
-	if (localSupported) return localSupported;
-
-	const anyEmbed = links.find((link) => link.isEmbed);
-	if (anyEmbed) return anyEmbed;
-
-	return links[0] ?? null;
-}
-
 export function resolveRebuiltPath(
 	originalImagePath: string,
 	newFileName: string,
