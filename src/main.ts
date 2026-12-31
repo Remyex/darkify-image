@@ -179,65 +179,88 @@ export default class EditPicture extends Plugin {
             const img = new Image();
             img.onload = () => {
                 URL.revokeObjectURL(url);
-                const canvas = createEl("canvas");
-                canvas.width = img.width;
-                canvas.height = img.height;
-                const ctx = canvas.getContext("2d");
-
-                if (!ctx) {
-                    reject(new Error("Could not create canvas context"));
-                    return;
-                }
-
-                ctx.drawImage(img, 0, 0);
-                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const data = imageData.data;
-
-                if (action === "invertColors") {
-                    for (let i = 0; i < data.length; i += 4) {
-                        const r = data[i] ?? 0;
-                        const g = data[i + 1] ?? 0;
-                        const b = data[i + 2] ?? 0;
-
-                        data[i] = 255 - r;
-                        data[i + 1] = 255 - g;
-                        data[i + 2] = 255 - b;
-
-                        for (let c = 0; c < 3; c++) {
-                            let val = data[i + c] ?? 0;
-                            val -= 12.75;
-                            val = (val - 128) * 1.3 + 128;
-                            data[i + c] = Math.max(0, Math.min(255, val));
-                        }
+                let canvas: HTMLCanvasElement | null = null;
+                const releaseCanvas = () => {
+                    if (canvas) {
+                        canvas.width = 0;
+                        canvas.height = 0;
+                        canvas = null;
                     }
-                } else if (action === "removeBackground") {
-                    const tolerance = 88.33;
-                    for (let i = 0; i < data.length; i += 4) {
-                        const r = data[i] ?? 0;
-                        const g = data[i + 1] ?? 0;
-                        const b = data[i + 2] ?? 0;
+                };
 
-                        const distance = Math.sqrt(r * r + g * g + b * b);
-                        if (distance <= tolerance) {
-                            data[i + 3] = 0;
-                        }
-                    }
-                }
-
-                ctx.putImageData(imageData, 0, 0);
-                const supportsAlpha = originalExt === "png" || originalExt === "webp";
-                const targetMime = action === "removeBackground" && !supportsAlpha ? "image/png" : mimeType;
-
-                canvas.toBlob((outBlob) => {
-                    if (!outBlob) {
-                        reject(new Error("Failed to encode image"));
+                try {
+                    const width = img.naturalWidth;
+                    const height = img.naturalHeight;
+                    if (width === 0 || height === 0) {
+                        reject(new Error("Image has invalid dimensions"));
                         return;
                     }
-                    const actualExt = this.getExtensionFromMime(outBlob.type, originalExt);
-                    outBlob.arrayBuffer()
-                        .then((buffer) => resolve({buffer, ext: actualExt}))
-                        .catch(reject);
-                }, targetMime);
+
+                    canvas = createEl("canvas");
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext("2d", {willReadFrequently: true});
+
+                    if (!ctx) {
+                        releaseCanvas();
+                        reject(new Error("Could not create canvas context"));
+                        return;
+                    }
+
+                    ctx.drawImage(img, 0, 0);
+                    const imageData = ctx.getImageData(0, 0, width, height);
+                    const data = imageData.data;
+
+                    if (action === "invertColors") {
+                        for (let i = 0; i < data.length; i += 4) {
+                            const r = data[i] ?? 0;
+                            const g = data[i + 1] ?? 0;
+                            const b = data[i + 2] ?? 0;
+
+                            data[i] = 255 - r;
+                            data[i + 1] = 255 - g;
+                            data[i + 2] = 255 - b;
+
+                            for (let c = 0; c < 3; c++) {
+                                let val = data[i + c] ?? 0;
+                                val -= 12.75;
+                                val = (val - 128) * 1.3 + 128;
+                                data[i + c] = Math.max(0, Math.min(255, val));
+                            }
+                        }
+                    } else if (action === "removeBackground") {
+                        const tolerance = 88.33;
+                        for (let i = 0; i < data.length; i += 4) {
+                            const r = data[i] ?? 0;
+                            const g = data[i + 1] ?? 0;
+                            const b = data[i + 2] ?? 0;
+
+                            const distance = Math.sqrt(r * r + g * g + b * b);
+                            if (distance <= tolerance) {
+                                data[i + 3] = 0;
+                            }
+                        }
+                    }
+
+                    ctx.putImageData(imageData, 0, 0);
+                    const supportsAlpha = originalExt === "png" || originalExt === "webp";
+                    const targetMime = action === "removeBackground" && !supportsAlpha ? "image/png" : mimeType;
+
+                    canvas.toBlob((outBlob) => {
+                        releaseCanvas();
+                        if (!outBlob) {
+                            reject(new Error("Failed to encode image"));
+                            return;
+                        }
+                        const actualExt = this.getExtensionFromMime(outBlob.type, originalExt);
+                        outBlob.arrayBuffer()
+                            .then((buffer) => resolve({buffer, ext: actualExt}))
+                            .catch(reject);
+                    }, targetMime);
+                } catch (error: unknown) {
+                    releaseCanvas();
+                    reject(error instanceof Error ? error : new Error(String(error)));
+                }
             };
 
             img.onerror = () => {
