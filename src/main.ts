@@ -298,6 +298,8 @@ export default class EditPicture extends Plugin {
                     const supportsAlpha = originalExt === "png" || originalExt === "webp";
                     const targetMime = needsAlpha && !supportsAlpha ? "image/png" : mimeType;
 
+                    const quality = targetMime === "image/png" ? undefined : 0.92;
+
                     canvas.toBlob((outBlob) => {
                         releaseCanvas();
                         if (!outBlob) {
@@ -308,7 +310,7 @@ export default class EditPicture extends Plugin {
                         outBlob.arrayBuffer()
                             .then((buffer) => resolve({buffer, ext: actualExt}))
                             .catch(reject);
-                    }, targetMime);
+                    }, targetMime, quality);
                 } catch (error: unknown) {
                     releaseCanvas();
                     reject(error instanceof Error ? error : new Error(String(error)));
