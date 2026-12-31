@@ -5,13 +5,17 @@ const IMAGE_REGEX = /(!?)\[(.*?)]\((.*?)\)/;
 const WIKI_IMAGE_LINK_REGEX = /(!?)\[\[(.*?)]]/;
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
-type ImageAction = "removeBackground" | "invertColors" | "invertColorsPreserveHue";
+type ImageAction =
+    | "removeBackground"
+    | "removeWhiteBackground"
+    | "invertColors"
+    | "invertColorsPreserveHue";
 
 export default class EditPicture extends Plugin {
     async onload(): Promise<void> {
         this.addCommand({
             id: "remove-image-background-new-version",
-            name: "Remove background (create new version)",
+            name: "Remove black background (create new version)",
             callback: async () => {
                 await this.handleImageProcessing("removeBackground");
             }
@@ -19,9 +23,25 @@ export default class EditPicture extends Plugin {
 
         this.addCommand({
             id: "remove-image-background-replace-link",
-            name: "Remove background (replace link)",
+            name: "Remove black background (replace link)",
             callback: async () => {
                 await this.handleImageProcessing("removeBackground", true);
+            }
+        });
+
+        this.addCommand({
+            id: "remove-white-background-new-version",
+            name: "Remove white background (create new version)",
+            callback: async () => {
+                await this.handleImageProcessing("removeWhiteBackground");
+            }
+        });
+
+        this.addCommand({
+            id: "remove-white-background-replace-link",
+            name: "Remove white background (replace link)",
+            callback: async () => {
+                await this.handleImageProcessing("removeWhiteBackground", true);
             }
         });
 
@@ -268,24 +288,15 @@ export default class EditPicture extends Plugin {
                             data[i + 2] = Math.round(nb * 255);
                         }
                     } else if (action === "removeBackground") {
-                        const tolerance = 88.33;
-                        for (let i = 0; i < data.length; i += 4) {
-                            if ((data[i + 3] ?? 0) === 0) continue;
-
-                            const r = data[i] ?? 0;
-                            const g = data[i + 1] ?? 0;
-                            const b = data[i + 2] ?? 0;
-
-                            const distance = Math.sqrt(r * r + g * g + b * b);
-                            if (distance <= tolerance) {
-                                data[i + 3] = 0;
-                            }
-                        }
+                        this.removeSolidBackground(data, 0, 45, 110);
+                    } else if (action === "removeWhiteBackground") {
+                        this.removeSolidBackground(data, 255, 45, 110);
                     }
 
                     ctx.putImageData(imageData, 0, 0);
+                    const needsAlpha = action === "removeBackground" || action === "removeWhiteBackground";
                     const supportsAlpha = originalExt === "png" || originalExt === "webp";
-                    const targetMime = action === "removeBackground" && !supportsAlpha ? "image/png" : mimeType;
+                    const targetMime = needsAlpha && !supportsAlpha ? "image/png" : mimeType;
 
                     canvas.toBlob((outBlob) => {
                         releaseCanvas();
@@ -310,6 +321,34 @@ export default class EditPicture extends Plugin {
             };
             img.src = url;
         });
+    }
+
+    removeSolidBackground(
+        data: Uint8ClampedArray,
+        targetChannelValue: 0 | 255,
+        innerTolerance: number,
+        outerTolerance: number
+    ): void {
+        const innerSq = innerTolerance * innerTolerance;
+        const outerSq = outerTolerance * outerTolerance;
+        const featherRange = outerTolerance - innerTolerance;
+
+        for (let i = 0; i < data.length; i += 4) {
+            const alpha = data[i + 3] ?? 0;
+            if (alpha === 0) continue;
+
+            const dr = (data[i] ?? 0) - targetChannelValue;
+            const dg = (data[i + 1] ?? 0) - targetChannelValue;
+            const db = (data[i + 2] ?? 0) - targetChannelValue;
+            const distanceSq = dr * dr + dg * dg + db * db;
+
+            if (distanceSq <= innerSq) {
+                data[i + 3] = 0;
+            } else if (distanceSq < outerSq && featherRange > 0) {
+                const factor = (Math.sqrt(distanceSq) - innerTolerance) / featherRange;
+                data[i + 3] = Math.round(alpha * factor);
+            }
+        }
     }
 
     rgbToHsl(r: number, g: number, b: number): [number, number, number] {

@@ -11,7 +11,7 @@ When taking notes in Dark Mode, images with solid white backgrounds (such as mat
 ## Features
 
 - **Invert colors:** Inverts image colors with brightness and contrast adjustments for Dark Mode readability (available in both classic RGB mode and a hue-preserving mode for colored charts and diagrams).
-- **Remove black backgrounds:** Turns dark/black pixels transparent.
+- **Remove black or white backgrounds:** Turns dark or bright pixels transparent with smooth edge feathering.
 - **Smart format conversion:** Because JPEG does not support transparency, removing a background automatically saves the result as `.png`. If a platform cannot encode `.webp`, it safely falls back to `.png` so the file extension always matches the encoded data.
 - **Non-destructive workflow:** Original files are never overwritten. Each output is saved next to the source with an automatic version suffix (e.g. `image_ep-v1.png`, `image_ep-v2.jpg`).
 - **Optional link replacement:** Create only the new image file, or automatically update the selected Markdown or wikilink.
@@ -20,14 +20,16 @@ When taking notes in Dark Mode, images with solid white backgrounds (such as mat
 ## Limitations
 
 1. **Supported formats:** `.png`, `.jpg`, `.jpeg`, and `.webp`. Formats like SVG, GIF, or BMP are not supported and are ignored.
-2. **Global black removal:** Background removal is threshold-based rather than AI object detection — all pixels close to black become transparent. This works well for formulas, charts, and diagrams, but can create holes in dark shadows of photographs.
+2. **Threshold-based background removal:** Background removal is threshold-based rather than AI object detection — all pixels close to pure black or pure white become transparent. This works well for formulas, charts, and diagrams, but can create holes in dark shadows or bright highlights of photographs.
 
 ## Commands
 
 Select an image link in your editor (e.g. `![[image.png]]` or `![alt](image.png)`) and run one of the following commands from the Command Palette:
 
-- **Remove background (create new version)** — makes black pixels transparent and saves a new file.
-- **Remove background (replace link)** — makes black pixels transparent, saves a new file, and replaces the selected link.
+- **Remove black background (create new version)** — makes black pixels transparent and saves a new file.
+- **Remove black background (replace link)** — makes black pixels transparent, saves a new file, and replaces the selected link.
+- **Remove white background (create new version)** — makes white pixels transparent and saves a new file.
+- **Remove white background (replace link)** — makes white pixels transparent, saves a new file, and replaces the selected link.
 - **Invert colors (create new version)** — inverts colors (RGB) and saves a new file.
 - **Invert colors (replace link)** — inverts colors (RGB), saves a new file, and replaces the selected link.
 - **Invert colors, preserve hue (create new version)** — inverts lightness while keeping original hues and saves a new file.
