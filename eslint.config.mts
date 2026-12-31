@@ -35,7 +35,7 @@ export default defineConfig(
 				'warn',
 				{
 					enforceCamelCaseLower: true,
-					brands: ['WebP'],
+					brands: ['Darkify Image', 'WebP'],
 				},
 			],
 		},

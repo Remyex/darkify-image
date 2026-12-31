@@ -25,7 +25,7 @@ When taking notes in Dark Mode, images with solid white backgrounds (such as mat
 
 ## Commands
 
-Select an image link in your editor (e.g. `![[image.png]]` or `![alt](image.png)`) and run one of the following commands from the Command Palette:
+Place the cursor inside an image link (e.g. `![[image.png]]` or `![alt](image.png)`), select one or more image links, or right-click a link and choose **Darkify Image**. Available commands in the Command Palette:
 
 - **Remove black background (create new version)** — makes black pixels transparent and saves a new file.
 - **Remove black background (replace link)** — makes black pixels transparent, saves a new file, and replaces the selected link.

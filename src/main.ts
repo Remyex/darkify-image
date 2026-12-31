@@ -1,5 +1,5 @@
 // noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
-import {Plugin, TFile, MarkdownView, MarkdownFileInfo, Editor, Notice, EditorPosition} from "obsidian";
+import {Plugin, TFile, MarkdownView, MarkdownFileInfo, Editor, Menu, MenuItem, Notice, EditorPosition} from "obsidian";
 import {ParsedLink, buildLink, extractLinks, isExternalUrl, resolveRebuiltPath} from "./links";
 
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
@@ -9,6 +9,27 @@ type ImageAction =
     | "removeWhiteBackground"
     | "invertColors"
     | "invertColorsPreserveHue";
+
+type MenuItemWithSubmenu = MenuItem & {
+    setSubmenu?: () => Menu;
+};
+
+interface ActionDescriptor {
+    action: ImageAction;
+    label: string;
+    replaceLink: boolean;
+}
+
+const CONTEXT_MENU_ACTIONS: ActionDescriptor[] = [
+    {action: "invertColors", label: "Invert colors (replace link)", replaceLink: true},
+    {action: "invertColorsPreserveHue", label: "Invert colors, preserve hue (replace link)", replaceLink: true},
+    {action: "removeBackground", label: "Remove black background (replace link)", replaceLink: true},
+    {action: "removeWhiteBackground", label: "Remove white background (replace link)", replaceLink: true},
+    {action: "invertColors", label: "Invert colors (create new version)", replaceLink: false},
+    {action: "invertColorsPreserveHue", label: "Invert colors, preserve hue (create new version)", replaceLink: false},
+    {action: "removeBackground", label: "Remove black background (create new version)", replaceLink: false},
+    {action: "removeWhiteBackground", label: "Remove white background (create new version)", replaceLink: false},
+];
 
 export default class EditPicture extends Plugin {
     private isProcessing = false;
@@ -77,6 +98,94 @@ export default class EditPicture extends Plugin {
                 void this.handleImageProcessing(editor, ctx, "invertColorsPreserveHue", true);
             }
         });
+
+        this.registerEvent(
+            this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                this.registerEditorContextMenu(menu, editor, ctx);
+            })
+        );
+    }
+
+    getLinksFromEditor(editor: Editor): {
+        links: ParsedLink[];
+        baseOffset: number;
+        fromSelection: boolean;
+    } {
+        const selection = editor.getSelection();
+        if (selection) {
+            return {
+                links: extractLinks(selection),
+                baseOffset: editor.posToOffset(editor.getCursor("from")),
+                fromSelection: true,
+            };
+        }
+
+        const cursor = editor.getCursor();
+        const lineText = editor.getLine(cursor.line);
+        const lineLinks = extractLinks(lineText);
+        const linkAtCursor = lineLinks.find(
+            (link) => link.start <= cursor.ch && cursor.ch <= link.end
+        );
+
+        if (!linkAtCursor) {
+            return {links: [], baseOffset: 0, fromSelection: false};
+        }
+
+        return {
+            links: [linkAtCursor],
+            baseOffset: editor.posToOffset({line: cursor.line, ch: 0}),
+            fromSelection: false,
+        };
+    }
+
+    hasSupportedLocalImage(editor: Editor, sourcePath: string): boolean {
+        const {links} = this.getLinksFromEditor(editor);
+        return links.some((link) => {
+            if (isExternalUrl(link.imagePath)) return false;
+            const file = this.app.metadataCache.getFirstLinkpathDest(link.imagePath, sourcePath);
+            return file instanceof TFile && SUPPORTED_EXTENSIONS.has(file.extension.toLowerCase());
+        });
+    }
+
+    registerEditorContextMenu(
+        menu: Menu,
+        editor: Editor,
+        ctx: MarkdownView | MarkdownFileInfo
+    ): void {
+        const sourcePath = ctx.file?.path || "";
+        if (!this.hasSupportedLocalImage(editor, sourcePath)) {
+            return;
+        }
+
+        menu.addItem((item) => {
+            const submenuItem = item as MenuItemWithSubmenu;
+            if (typeof submenuItem.setSubmenu === "function") {
+                item.setTitle("Darkify Image").setIcon("contrast").setSection("action");
+                const submenu = submenuItem.setSubmenu();
+                CONTEXT_MENU_ACTIONS.forEach((entry, index) => {
+                    if (index === 4) submenu.addSeparator();
+                    submenu.addItem((subItem) => {
+                        subItem.setTitle(entry.label).onClick(() => {
+                            void this.handleImageProcessing(editor, ctx, entry.action, entry.replaceLink);
+                        });
+                    });
+                });
+                return;
+            }
+
+            // Fallback for Obsidian versions prior to 1.6 without submenu support
+            item.setTitle("Darkify Image").setIsLabel(true).setSection("action");
+            for (const entry of CONTEXT_MENU_ACTIONS) {
+                menu.addItem((fallbackItem) => {
+                    fallbackItem
+                        .setTitle(entry.label)
+                        .setSection("action")
+                        .onClick(() => {
+                            void this.handleImageProcessing(editor, ctx, entry.action, entry.replaceLink);
+                        });
+                });
+            }
+        });
     }
 
     async handleImageProcessing(
@@ -90,22 +199,18 @@ export default class EditPicture extends Plugin {
             return;
         }
 
-        const selection = editor.getSelection();
-
-        if (!selection) {
-            new Notice("No text selected. Please select an image link.");
-            return;
-        }
-
-        const links = extractLinks(selection);
+        const {links, baseOffset, fromSelection} = this.getLinksFromEditor(editor);
         if (links.length === 0) {
-            new Notice("No valid image link found in the selection.");
+            new Notice(
+                fromSelection
+                    ? "No valid image link found in the selection."
+                    : "Place the cursor inside an image link or select it."
+            );
             return;
         }
 
         const sourceFile = ctx.file;
         const currentFilePath = sourceFile?.path || "";
-        const baseOffset = editor.posToOffset(editor.getCursor("from"));
 
         interface TargetItem {
             link: ParsedLink;
