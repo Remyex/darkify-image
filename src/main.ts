@@ -5,6 +5,8 @@ const IMAGE_REGEX = /(!?)\[(.*?)]\((.*?)\)/;
 const WIKI_IMAGE_LINK_REGEX = /(!?)\[\[(.*?)]]/;
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
+type ImageAction = "removeBackground" | "invertColors" | "invertColorsPreserveHue";
+
 export default class EditPicture extends Plugin {
     async onload(): Promise<void> {
         this.addCommand({
@@ -38,9 +40,25 @@ export default class EditPicture extends Plugin {
                 await this.handleImageProcessing("invertColors", true);
             }
         });
+
+        this.addCommand({
+            id: "invert-image-colors-preserve-hue-new-version",
+            name: "Invert colors, preserve hue (create new version)",
+            callback: async () => {
+                await this.handleImageProcessing("invertColorsPreserveHue");
+            }
+        });
+
+        this.addCommand({
+            id: "invert-image-colors-preserve-hue-replace-link",
+            name: "Invert colors, preserve hue (replace link)",
+            callback: async () => {
+                await this.handleImageProcessing("invertColorsPreserveHue", true);
+            }
+        });
     }
 
-    async handleImageProcessing(action: "removeBackground" | "invertColors", replaceLink = false): Promise<void> {
+    async handleImageProcessing(action: ImageAction, replaceLink = false): Promise<void> {
         const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (!activeView) return;
 
@@ -169,7 +187,7 @@ export default class EditPicture extends Plugin {
     async processImageNative(
         arrayBuffer: ArrayBuffer,
         originalExt: string,
-        action: "invertColors" | "removeBackground"
+        action: ImageAction
     ): Promise<{buffer: ArrayBuffer; ext: string}> {
         const mimeType = this.getMimeType(originalExt);
         const blob = new Blob([arrayBuffer], {type: mimeType});
@@ -228,6 +246,23 @@ export default class EditPicture extends Plugin {
                                 data[i + c] = Math.max(0, Math.min(255, val));
                             }
                         }
+                    } else if (action === "invertColorsPreserveHue") {
+                        for (let i = 0; i < data.length; i += 4) {
+                            const r = (data[i] ?? 0) / 255;
+                            const g = (data[i + 1] ?? 0) / 255;
+                            const b = (data[i + 2] ?? 0) / 255;
+
+                            const [h, s, l] = this.rgbToHsl(r, g, b);
+                            let invertedL = 1 - l;
+                            invertedL -= 0.05;
+                            invertedL = (invertedL - 0.5) * 1.3 + 0.5;
+                            invertedL = Math.max(0, Math.min(1, invertedL));
+
+                            const [nr, ng, nb] = this.hslToRgb(h, s, invertedL);
+                            data[i] = Math.round(nr * 255);
+                            data[i + 1] = Math.round(ng * 255);
+                            data[i + 2] = Math.round(nb * 255);
+                        }
                     } else if (action === "removeBackground") {
                         const tolerance = 88.33;
                         for (let i = 0; i < data.length; i += 4) {
@@ -269,6 +304,50 @@ export default class EditPicture extends Plugin {
             };
             img.src = url;
         });
+    }
+
+    rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const l = (max + min) / 2;
+
+        if (max === min) return [0, 0, l];
+
+        const d = max - min;
+        const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        let h = 0;
+
+        if (max === r) {
+            h = (g - b) / d + (g < b ? 6 : 0);
+        } else if (max === g) {
+            h = (b - r) / d + 2;
+        } else {
+            h = (r - g) / d + 4;
+        }
+
+        return [h / 6, s, l];
+    }
+
+    hslToRgb(h: number, s: number, l: number): [number, number, number] {
+        if (s === 0) return [l, l, l];
+
+        const hueToChannel = (p: number, q: number, t: number): number => {
+            let wrapped = t;
+            if (wrapped < 0) wrapped += 1;
+            if (wrapped > 1) wrapped -= 1;
+            if (wrapped < 1 / 6) return p + (q - p) * 6 * wrapped;
+            if (wrapped < 1 / 2) return q;
+            if (wrapped < 2 / 3) return p + (q - p) * (2 / 3 - wrapped) * 6;
+            return p;
+        };
+
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        return [
+            hueToChannel(p, q, h + 1 / 3),
+            hueToChannel(p, q, h),
+            hueToChannel(p, q, h - 1 / 3),
+        ];
     }
 
     generateNewFilePath(originalFile: TFile, targetExt: string): string {

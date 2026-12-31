@@ -10,7 +10,7 @@ When taking notes in Dark Mode, images with solid white backgrounds (such as mat
 
 ## Features
 
-- **Invert colors:** Inverts image colors with brightness and contrast adjustments for Dark Mode readability.
+- **Invert colors:** Inverts image colors with brightness and contrast adjustments for Dark Mode readability (available in both classic RGB mode and a hue-preserving mode for colored charts and diagrams).
 - **Remove black backgrounds:** Turns dark/black pixels transparent.
 - **Smart format conversion:** Because JPEG does not support transparency, removing a background automatically saves the result as `.png`. If a platform cannot encode `.webp`, it safely falls back to `.png` so the file extension always matches the encoded data.
 - **Non-destructive workflow:** Original files are never overwritten. Each output is saved next to the source with an automatic version suffix (e.g. `image_ep-v1.png`, `image_ep-v2.jpg`).
@@ -28,8 +28,10 @@ Select an image link in your editor (e.g. `![[image.png]]` or `![alt](image.png)
 
 - **Remove background (create new version)** — makes black pixels transparent and saves a new file.
 - **Remove background (replace link)** — makes black pixels transparent, saves a new file, and replaces the selected link.
-- **Invert colors (create new version)** — inverts colors and saves a new file.
-- **Invert colors (replace link)** — inverts colors, saves a new file, and replaces the selected link.
+- **Invert colors (create new version)** — inverts colors (RGB) and saves a new file.
+- **Invert colors (replace link)** — inverts colors (RGB), saves a new file, and replaces the selected link.
+- **Invert colors, preserve hue (create new version)** — inverts lightness while keeping original hues and saves a new file.
+- **Invert colors, preserve hue (replace link)** — inverts lightness while keeping original hues, saves a new file, and replaces the selected link.
 
 ## Installation
 
