@@ -1,6 +1,6 @@
 // noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
-import {Plugin, TFile, MarkdownView, Notice} from "obsidian";
-import {buildLink, extractLinks, isExternalUrl, pickTargetLink, resolveRebuiltPath} from "./links";
+import {Plugin, TFile, MarkdownView, Notice, EditorPosition} from "obsidian";
+import {ParsedLink, buildLink, extractLinks, isExternalUrl, resolveRebuiltPath} from "./links";
 
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
@@ -90,82 +90,152 @@ export default class EditPicture extends Plugin {
         }
 
         const links = extractLinks(selection);
-        const targetLink = pickTargetLink(links, SUPPORTED_EXTENSIONS);
-
-        if (!targetLink) {
+        if (links.length === 0) {
             new Notice("No valid image link found in the selection.");
             return;
         }
 
-        const {imagePath, raw: originalMatchText} = targetLink;
+        const sourceFile = activeView.file;
+        const currentFilePath = sourceFile?.path || "";
+        const baseOffset = editor.posToOffset(editor.getCursor("from"));
 
-        if (isExternalUrl(imagePath)) {
-            new Notice("Remote images are not supported. Only local vault images can be processed.");
+        interface TargetItem {
+            link: ParsedLink;
+            file: TFile;
+            startOffset: number;
+            from: EditorPosition;
+            to: EditorPosition;
+        }
+
+        const targets: TargetItem[] = [];
+        let skippedCount = 0;
+        let lastSkipMessage: string | null = null;
+
+        for (const link of links) {
+            if (isExternalUrl(link.imagePath)) {
+                skippedCount++;
+                lastSkipMessage = "Remote images are not supported. Only local vault images can be processed.";
+                continue;
+            }
+
+            const file = this.app.metadataCache.getFirstLinkpathDest(link.imagePath, currentFilePath);
+            if (!(file instanceof TFile)) {
+                if (link.isEmbed) {
+                    skippedCount++;
+                    lastSkipMessage = `File not found in vault: ${link.imagePath}`;
+                } else {
+                    lastSkipMessage ??= `File not found in vault: ${link.imagePath}`;
+                }
+                continue;
+            }
+
+            const ext = file.extension.toLowerCase();
+            if (!SUPPORTED_EXTENSIONS.has(ext)) {
+                if (link.isEmbed) {
+                    skippedCount++;
+                    lastSkipMessage = "Unsupported format. Please use PNG, JPG, JPEG, or WebP.";
+                } else {
+                    lastSkipMessage ??= "Unsupported format. Please use PNG, JPG, JPEG, or WebP.";
+                }
+                continue;
+            }
+
+            const startOffset = baseOffset + link.start;
+            targets.push({
+                link,
+                file,
+                startOffset,
+                from: editor.offsetToPos(startOffset),
+                to: editor.offsetToPos(baseOffset + link.end),
+            });
+        }
+
+        if (targets.length === 0) {
+            new Notice(lastSkipMessage ?? "No valid image link found in the selection.");
             return;
         }
 
-        const currentFilePath = activeView.file?.path || "";
-        const file = this.app.metadataCache.getFirstLinkpathDest(imagePath, currentFilePath);
+        const processedFiles = new Map<string, TFile>();
+        const replacements: Array<{
+            link: ParsedLink;
+            startOffset: number;
+            from: EditorPosition;
+            to: EditorPosition;
+            newLink: string;
+        }> = [];
+        let failedCount = 0;
+        let lastErrorMessage: string | null = null;
 
-        if (file instanceof TFile) {
-            const ext = file.extension.toLowerCase();
-
-            if (!SUPPORTED_EXTENSIONS.has(ext)) {
-                new Notice("Unsupported format. Please use PNG, JPG, JPEG, or WebP.");
-                return;
-            }
-
+        for (const target of targets) {
             try {
-                const arrayBuffer = await this.app.vault.readBinary(file);
-                const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
-                const newFilePath = this.generateNewFilePath(file, actualExt);
-                const newFileName = newFilePath.substring(newFilePath.lastIndexOf("/") + 1);
-                const createdFile = await this.app.vault.createBinary(newFilePath, processedBuffer);
+                let createdFile = processedFiles.get(target.file.path);
+                if (!createdFile) {
+                    const ext = target.file.extension.toLowerCase();
+                    const arrayBuffer = await this.app.vault.readBinary(target.file);
+                    const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
+                    const newFilePath = this.generateNewFilePath(target.file, actualExt);
+                    createdFile = await this.app.vault.createBinary(newFilePath, processedBuffer);
+                    processedFiles.set(target.file.path, createdFile);
+                }
 
                 if (replaceLink) {
                     const rebuiltTarget = resolveRebuiltPath(
-                        imagePath,
-                        newFileName,
+                        target.link.imagePath,
+                        createdFile.name,
                         createdFile.path,
                         (candidate) => {
                             const resolved = this.app.metadataCache.getFirstLinkpathDest(candidate, currentFilePath);
                             return !resolved || resolved.path === createdFile.path;
                         }
                     );
-                    const newLink = buildLink(targetLink, rebuiltTarget);
-                    const cursorFrom = editor.getCursor("from");
-                    const cursorTo = editor.getCursor("to");
-                    let replaced = false;
-
-                    for (let l = cursorFrom.line; l <= cursorTo.line; l++) {
-                        const lineContent = editor.getLine(l);
-                        const idx = lineContent.indexOf(originalMatchText);
-
-                        if (idx !== -1) {
-                            editor.replaceRange(
-                                newLink,
-                                {line: l, ch: idx},
-                                {line: l, ch: idx + originalMatchText.length}
-                            );
-                            replaced = true;
-                            break;
-                        }
-                    }
-
-                    if (!replaced) {
-                        const updatedSelection = selection.replace(originalMatchText, newLink);
-                        editor.replaceSelection(updatedSelection);
-                    }
+                    replacements.push({
+                        link: target.link,
+                        startOffset: target.startOffset,
+                        from: target.from,
+                        to: target.to,
+                        newLink: buildLink(target.link, rebuiltTarget),
+                    });
                 }
-                new Notice(`Image successfully processed: ${newFileName}`);
-
             } catch (error: unknown) {
+                failedCount++;
                 const message = error instanceof Error ? error.message : String(error);
-                new Notice(`Error processing image: ${message}`);
+                lastErrorMessage = message;
                 console.error("EditPicture error:", error);
             }
+        }
+
+        let skippedReplacements = 0;
+        if (replaceLink && replacements.length > 0) {
+            const currentView = this.app.workspace.getActiveViewOfType(MarkdownView);
+            const sameContext = currentView?.editor === editor && currentView.file?.path === sourceFile?.path;
+            replacements.sort((a, b) => b.startOffset - a.startOffset);
+
+            for (const replacement of replacements) {
+                if (!sameContext || editor.getRange(replacement.from, replacement.to) !== replacement.link.raw) {
+                    skippedReplacements++;
+                    continue;
+                }
+                editor.replaceRange(replacement.newLink, replacement.from, replacement.to);
+            }
+        }
+
+        const createdCount = processedFiles.size;
+        if (createdCount === 0) {
+            new Notice(`Error processing image: ${lastErrorMessage ?? "Unknown error"}`);
+            return;
+        }
+
+        const issueParts: string[] = [];
+        if (skippedCount > 0) issueParts.push(`${skippedCount} skipped`);
+        if (failedCount > 0) issueParts.push(`${failedCount} failed`);
+        if (skippedReplacements > 0) issueParts.push(`${skippedReplacements} link${skippedReplacements === 1 ? "" : "s"} not replaced because editor changed`);
+        const suffix = issueParts.length > 0 ? ` (${issueParts.join(", ")})` : "";
+
+        if (createdCount === 1) {
+            const onlyFile = Array.from(processedFiles.values())[0];
+            new Notice(`Image successfully processed: ${onlyFile?.name ?? ""}${suffix}`);
         } else {
-            new Notice(`File not found in vault: ${imagePath}`);
+            new Notice(`Processed ${createdCount} images${suffix}.`);
         }
     }
 
