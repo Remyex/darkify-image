@@ -13,7 +13,7 @@ When taking notes in Dark Mode, images with solid white backgrounds (such as mat
 - **Invert colors:** Inverts image colors with brightness and contrast adjustments for Dark Mode readability (available in both classic RGB mode and a hue-preserving mode for colored charts and diagrams).
 - **Remove black or white backgrounds:** Turns dark or bright pixels transparent with smooth edge feathering.
 - **Smart format conversion:** Because JPEG does not support transparency, removing a background automatically saves the result as `.png`. If a platform cannot encode `.webp`, it safely falls back to `.png` so the file extension always matches the encoded data.
-- **Non-destructive workflow:** Original files are never overwritten. Each output is saved next to the source with an automatic version suffix (e.g. `image_ep-v1.png`, `image_ep-v2.jpg`).
+- **Non-destructive workflow:** Original files are never overwritten. Each output is saved next to the source with an automatic version suffix (e.g. `image_dkf-v1.png`, `image_dkf-v2.jpg`).
 - **Optional link replacement:** Create only the new image file, or automatically update the selected Markdown or wikilink.
 - **Batch selection support:** Select one image link or a block of text containing multiple image links to process them all sequentially (duplicate references to the same file create only one copy).
 - **Mobile compatible:** Built with the native HTML5 Canvas API and zero runtime dependencies (`isDesktopOnly: false`).

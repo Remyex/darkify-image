@@ -1,6 +1,7 @@
 // noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
-import {Plugin, TFile, MarkdownView, MarkdownFileInfo, Editor, Menu, MenuItem, Notice, EditorPosition} from "obsidian";
+import {Plugin, TFile, MarkdownView, MarkdownFileInfo, Editor, Menu, MenuItem, Notice, EditorPosition, normalizePath} from "obsidian";
 import {ParsedLink, buildLink, extractLinks, isExternalUrl, resolveRebuiltPath} from "./links";
+import {findAvailableFileName, getCoreBaseName, isAlreadyExistsError} from "./naming";
 
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
@@ -294,8 +295,7 @@ export default class EditPicture extends Plugin {
                         const ext = target.file.extension.toLowerCase();
                         const arrayBuffer = await this.app.vault.readBinary(target.file);
                         const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
-                        const newFilePath = this.generateNewFilePath(target.file, actualExt);
-                        createdFile = await this.app.vault.createBinary(newFilePath, processedBuffer);
+                        createdFile = await this.saveVersionedFile(target.file, actualExt, processedBuffer);
                         processedFiles.set(target.file.path, createdFile);
                     }
 
@@ -570,48 +570,37 @@ export default class EditPicture extends Plugin {
         ];
     }
 
-    generateNewFilePath(originalFile: TFile, targetExt: string): string {
+    async saveVersionedFile(originalFile: TFile, targetExt: string, data: ArrayBuffer): Promise<TFile> {
         const parent = originalFile.parent;
-        const ext = `.${targetExt}`;
-        let coreBaseName = originalFile.basename;
-        const match = coreBaseName.match(/_ep-v(\d+)$/);
-
-        if (match) {
-            coreBaseName = coreBaseName.substring(0, coreBaseName.length - match[0].length);
-        }
-
-        let highestVersion = 0;
-        const prefix = `${coreBaseName}_ep-v`;
-
-        if (parent) {
-            for (const child of parent.children) {
-                if (child instanceof TFile && child.extension.toLowerCase() === targetExt) {
-                    if (child.basename.startsWith(prefix)) {
-                        const versionStr = child.basename.substring(prefix.length);
-                        const versionNum = parseInt(versionStr, 10);
-                        if (!isNaN(versionNum) && versionNum > highestVersion) {
-                            highestVersion = versionNum;
-                        }
-                    }
-                }
-            }
-        }
-
-        let nextVersion = highestVersion + 1;
         const parentPath = parent && !parent.isRoot() ? `${parent.path}/` : "";
-        let newFilePath = "";
+        const coreBaseName = getCoreBaseName(originalFile.basename);
+        const maxAttempts = 5;
+        let nextVersion: number | undefined;
 
-        while (true) {
-            newFilePath = `${parentPath}${coreBaseName}_ep-v${nextVersion}${ext}`;
-            const fileExistsInVault = this.app.vault.getAbstractFileByPath(newFilePath) != null;
-            const fileExistsInParent = parent?.children.some((c) => c.name === `${coreBaseName}_ep-v${nextVersion}${ext}`) ?? false;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            const existingNames = parent ? parent.children.map((c) => c.name) : [];
+            const {fileName, version} = findAvailableFileName(
+                coreBaseName,
+                targetExt,
+                existingNames,
+                nextVersion,
+                (candidateName) => {
+                    const candidatePath = normalizePath(`${parentPath}${candidateName}`);
+                    return this.app.vault.getAbstractFileByPath(candidatePath) != null;
+                }
+            );
+            const targetPath = normalizePath(`${parentPath}${fileName}`);
 
-            if (!fileExistsInVault && !fileExistsInParent) {
-                break;
+            try {
+                return await this.app.vault.createBinary(targetPath, data);
+            } catch (error: unknown) {
+                if (!isAlreadyExistsError(error) || attempt === maxAttempts - 1) {
+                    throw error;
+                }
+                nextVersion = version + 1;
             }
-            nextVersion++;
         }
 
-        return newFilePath;
+        throw new Error("Could not find an available filename for the processed image.");
     }
 }
