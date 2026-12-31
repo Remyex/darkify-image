@@ -231,6 +231,8 @@ export default class EditPicture extends Plugin {
 
                     if (action === "invertColors") {
                         for (let i = 0; i < data.length; i += 4) {
+                            if ((data[i + 3] ?? 0) === 0) continue;
+
                             const r = data[i] ?? 0;
                             const g = data[i + 1] ?? 0;
                             const b = data[i + 2] ?? 0;
@@ -248,6 +250,8 @@ export default class EditPicture extends Plugin {
                         }
                     } else if (action === "invertColorsPreserveHue") {
                         for (let i = 0; i < data.length; i += 4) {
+                            if ((data[i + 3] ?? 0) === 0) continue;
+
                             const r = (data[i] ?? 0) / 255;
                             const g = (data[i + 1] ?? 0) / 255;
                             const b = (data[i + 2] ?? 0) / 255;
@@ -266,6 +270,8 @@ export default class EditPicture extends Plugin {
                     } else if (action === "removeBackground") {
                         const tolerance = 88.33;
                         for (let i = 0; i < data.length; i += 4) {
+                            if ((data[i + 3] ?? 0) === 0) continue;
+
                             const r = data[i] ?? 0;
                             const g = data[i + 1] ?? 0;
                             const b = data[i + 2] ?? 0;
