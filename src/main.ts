@@ -3,7 +3,7 @@ import {Plugin, TFile, MarkdownView, Notice} from "obsidian";
 
 const IMAGE_REGEX = /(!?)\[(.*?)]\((.*?)\)/;
 const WIKI_IMAGE_LINK_REGEX = /(!?)\[\[(.*?)]]/;
-const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "bmp"]);
+const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
 export default class EditPicture extends Plugin {
     async onload(): Promise<void> {
@@ -105,17 +105,15 @@ export default class EditPicture extends Plugin {
             const ext = file.extension.toLowerCase();
 
             if (!SUPPORTED_EXTENSIONS.has(ext)) {
-                new Notice("Unsupported format. Please use PNG, JPG, JPEG, or BMP.");
+                new Notice("Unsupported format. Please use PNG, JPG, JPEG, or WebP.");
                 return;
             }
 
             try {
-                const targetExt = action === "removeBackground" ? "png" : ext;
-                const newFilePath = this.generateNewFilePath(file, targetExt);
-                const newFileName = newFilePath.substring(newFilePath.lastIndexOf("/") + 1);
-
                 const arrayBuffer = await this.app.vault.readBinary(file);
-                const processedBuffer = await this.processImageNative(arrayBuffer, ext, action);
+                const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
+                const newFilePath = this.generateNewFilePath(file, actualExt);
+                const newFileName = newFilePath.substring(newFilePath.lastIndexOf("/") + 1);
                 await this.app.vault.createBinary(newFilePath, processedBuffer);
 
                 if (replaceLink) {
@@ -158,11 +156,21 @@ export default class EditPicture extends Plugin {
 
     getMimeType(ext: string): string {
         if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-        if (ext === "bmp") return "image/bmp";
+        if (ext === "webp") return "image/webp";
         return "image/png";
     }
 
-    async processImageNative(arrayBuffer: ArrayBuffer, originalExt: string, action: "invertColors" | "removeBackground"): Promise<ArrayBuffer> {
+    getExtensionFromMime(mimeType: string, originalExt: string): string {
+        if (mimeType === "image/webp") return "webp";
+        if (mimeType === "image/jpeg") return originalExt === "jpeg" ? "jpeg" : "jpg";
+        return "png";
+    }
+
+    async processImageNative(
+        arrayBuffer: ArrayBuffer,
+        originalExt: string,
+        action: "invertColors" | "removeBackground"
+    ): Promise<{buffer: ArrayBuffer; ext: string}> {
         const mimeType = this.getMimeType(originalExt);
         const blob = new Blob([arrayBuffer], {type: mimeType});
         const url = URL.createObjectURL(blob);
@@ -217,14 +225,18 @@ export default class EditPicture extends Plugin {
                 }
 
                 ctx.putImageData(imageData, 0, 0);
-                const targetMime = action === "removeBackground" ? "image/png" : mimeType;
+                const supportsAlpha = originalExt === "png" || originalExt === "webp";
+                const targetMime = action === "removeBackground" && !supportsAlpha ? "image/png" : mimeType;
 
                 canvas.toBlob((outBlob) => {
                     if (!outBlob) {
                         reject(new Error("Failed to encode image"));
                         return;
                     }
-                    outBlob.arrayBuffer().then(resolve).catch(reject);
+                    const actualExt = this.getExtensionFromMime(outBlob.type, originalExt);
+                    outBlob.arrayBuffer()
+                        .then((buffer) => resolve({buffer, ext: actualExt}))
+                        .catch(reject);
                 }, targetMime);
             };
 

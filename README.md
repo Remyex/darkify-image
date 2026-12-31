@@ -12,14 +12,14 @@ When taking notes in Dark Mode, images with solid white backgrounds (such as mat
 
 - **Invert colors:** Inverts image colors with brightness and contrast adjustments for Dark Mode readability.
 - **Remove black backgrounds:** Turns dark/black pixels transparent.
-- **Smart format conversion:** Because JPEG and standard BMP do not support transparency, removing a background automatically saves the result as `.png`.
+- **Smart format conversion:** Because JPEG does not support transparency, removing a background automatically saves the result as `.png`. If a platform cannot encode `.webp`, it safely falls back to `.png` so the file extension always matches the encoded data.
 - **Non-destructive workflow:** Original files are never overwritten. Each output is saved next to the source with an automatic version suffix (e.g. `image_ep-v1.png`, `image_ep-v2.jpg`).
 - **Optional link replacement:** Create only the new image file, or automatically update the selected Markdown or wikilink.
 - **Mobile compatible:** Built with the native HTML5 Canvas API and zero runtime dependencies (`isDesktopOnly: false`).
 
 ## Limitations
 
-1. **Supported formats:** `.png`, `.jpg`, `.jpeg`, and `.bmp`. Formats like SVG or GIF are not supported by the canvas engine and are ignored.
+1. **Supported formats:** `.png`, `.jpg`, `.jpeg`, and `.webp`. Formats like SVG, GIF, or BMP are not supported and are ignored.
 2. **Global black removal:** Background removal is threshold-based rather than AI object detection — all pixels close to black become transparent. This works well for formulas, charts, and diagrams, but can create holes in dark shadows of photographs.
 
 ## Commands
