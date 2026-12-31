@@ -1,5 +1,5 @@
 // noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
-import {Plugin, TFile, MarkdownView, Notice, EditorPosition} from "obsidian";
+import {Plugin, TFile, MarkdownView, MarkdownFileInfo, Editor, Notice, EditorPosition} from "obsidian";
 import {ParsedLink, buildLink, extractLinks, isExternalUrl, resolveRebuiltPath} from "./links";
 
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
@@ -11,77 +11,85 @@ type ImageAction =
     | "invertColorsPreserveHue";
 
 export default class EditPicture extends Plugin {
+    private isProcessing = false;
+
     async onload(): Promise<void> {
         this.addCommand({
             id: "remove-image-background-new-version",
             name: "Remove black background (create new version)",
-            callback: async () => {
-                await this.handleImageProcessing("removeBackground");
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "removeBackground");
             }
         });
 
         this.addCommand({
             id: "remove-image-background-replace-link",
             name: "Remove black background (replace link)",
-            callback: async () => {
-                await this.handleImageProcessing("removeBackground", true);
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "removeBackground", true);
             }
         });
 
         this.addCommand({
             id: "remove-white-background-new-version",
             name: "Remove white background (create new version)",
-            callback: async () => {
-                await this.handleImageProcessing("removeWhiteBackground");
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "removeWhiteBackground");
             }
         });
 
         this.addCommand({
             id: "remove-white-background-replace-link",
             name: "Remove white background (replace link)",
-            callback: async () => {
-                await this.handleImageProcessing("removeWhiteBackground", true);
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "removeWhiteBackground", true);
             }
         });
 
         this.addCommand({
             id: "invert-image-colors-new-version",
             name: "Invert colors (create new version)",
-            callback: async () => {
-                await this.handleImageProcessing("invertColors");
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "invertColors");
             }
         });
 
         this.addCommand({
             id: "invert-image-colors-replace-link",
             name: "Invert colors (replace link)",
-            callback: async () => {
-                await this.handleImageProcessing("invertColors", true);
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "invertColors", true);
             }
         });
 
         this.addCommand({
             id: "invert-image-colors-preserve-hue-new-version",
             name: "Invert colors, preserve hue (create new version)",
-            callback: async () => {
-                await this.handleImageProcessing("invertColorsPreserveHue");
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "invertColorsPreserveHue");
             }
         });
 
         this.addCommand({
             id: "invert-image-colors-preserve-hue-replace-link",
             name: "Invert colors, preserve hue (replace link)",
-            callback: async () => {
-                await this.handleImageProcessing("invertColorsPreserveHue", true);
+            editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => {
+                void this.handleImageProcessing(editor, ctx, "invertColorsPreserveHue", true);
             }
         });
     }
 
-    async handleImageProcessing(action: ImageAction, replaceLink = false): Promise<void> {
-        const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
-        if (!activeView) return;
+    async handleImageProcessing(
+        editor: Editor,
+        ctx: MarkdownView | MarkdownFileInfo,
+        action: ImageAction,
+        replaceLink = false
+    ): Promise<void> {
+        if (this.isProcessing) {
+            new Notice("Already processing an image. Please wait.");
+            return;
+        }
 
-        const editor = activeView.editor;
         const selection = editor.getSelection();
 
         if (!selection) {
@@ -95,7 +103,7 @@ export default class EditPicture extends Plugin {
             return;
         }
 
-        const sourceFile = activeView.file;
+        const sourceFile = ctx.file;
         const currentFilePath = sourceFile?.path || "";
         const baseOffset = editor.posToOffset(editor.getCursor("from"));
 
@@ -166,76 +174,89 @@ export default class EditPicture extends Plugin {
         let failedCount = 0;
         let lastErrorMessage: string | null = null;
 
-        for (const target of targets) {
-            try {
-                let createdFile = processedFiles.get(target.file.path);
-                if (!createdFile) {
-                    const ext = target.file.extension.toLowerCase();
-                    const arrayBuffer = await this.app.vault.readBinary(target.file);
-                    const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
-                    const newFilePath = this.generateNewFilePath(target.file, actualExt);
-                    createdFile = await this.app.vault.createBinary(newFilePath, processedBuffer);
-                    processedFiles.set(target.file.path, createdFile);
-                }
+        this.isProcessing = true;
+        const progress: {notice: Notice | null} = {notice: null};
+        const progressTimer = window.setTimeout(() => {
+            const label = targets.length === 1 ? "Processing image..." : `Processing ${targets.length} images...`;
+            progress.notice = new Notice(label, 0);
+        }, 300);
 
-                if (replaceLink) {
-                    const rebuiltTarget = resolveRebuiltPath(
-                        target.link.imagePath,
-                        createdFile.name,
-                        createdFile.path,
-                        (candidate) => {
-                            const resolved = this.app.metadataCache.getFirstLinkpathDest(candidate, currentFilePath);
-                            return !resolved || resolved.path === createdFile.path;
-                        }
-                    );
-                    replacements.push({
-                        link: target.link,
-                        startOffset: target.startOffset,
-                        from: target.from,
-                        to: target.to,
-                        newLink: buildLink(target.link, rebuiltTarget),
-                    });
+        try {
+            for (const target of targets) {
+                try {
+                    let createdFile = processedFiles.get(target.file.path);
+                    if (!createdFile) {
+                        const ext = target.file.extension.toLowerCase();
+                        const arrayBuffer = await this.app.vault.readBinary(target.file);
+                        const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
+                        const newFilePath = this.generateNewFilePath(target.file, actualExt);
+                        createdFile = await this.app.vault.createBinary(newFilePath, processedBuffer);
+                        processedFiles.set(target.file.path, createdFile);
+                    }
+
+                    if (replaceLink) {
+                        const rebuiltTarget = resolveRebuiltPath(
+                            target.link.imagePath,
+                            createdFile.name,
+                            createdFile.path,
+                            (candidate) => {
+                                const resolved = this.app.metadataCache.getFirstLinkpathDest(candidate, currentFilePath);
+                                return !resolved || resolved.path === createdFile.path;
+                            }
+                        );
+                        replacements.push({
+                            link: target.link,
+                            startOffset: target.startOffset,
+                            from: target.from,
+                            to: target.to,
+                            newLink: buildLink(target.link, rebuiltTarget),
+                        });
+                    }
+                } catch (error: unknown) {
+                    failedCount++;
+                    const message = error instanceof Error ? error.message : String(error);
+                    lastErrorMessage = message;
+                    console.error("EditPicture error:", error);
                 }
-            } catch (error: unknown) {
-                failedCount++;
-                const message = error instanceof Error ? error.message : String(error);
-                lastErrorMessage = message;
-                console.error("EditPicture error:", error);
             }
-        }
 
-        let skippedReplacements = 0;
-        if (replaceLink && replacements.length > 0) {
-            const currentView = this.app.workspace.getActiveViewOfType(MarkdownView);
-            const sameContext = currentView?.editor === editor && currentView.file?.path === sourceFile?.path;
-            replacements.sort((a, b) => b.startOffset - a.startOffset);
+            let skippedReplacements = 0;
+            if (replaceLink && replacements.length > 0) {
+                const activeEditor = this.app.workspace.activeEditor ?? this.app.workspace.getActiveViewOfType(MarkdownView);
+                const sameContext = activeEditor?.editor === editor && activeEditor.file?.path === sourceFile?.path;
+                replacements.sort((a, b) => b.startOffset - a.startOffset);
 
-            for (const replacement of replacements) {
-                if (!sameContext || editor.getRange(replacement.from, replacement.to) !== replacement.link.raw) {
-                    skippedReplacements++;
-                    continue;
+                for (const replacement of replacements) {
+                    if (!sameContext || editor.getRange(replacement.from, replacement.to) !== replacement.link.raw) {
+                        skippedReplacements++;
+                        continue;
+                    }
+                    editor.replaceRange(replacement.newLink, replacement.from, replacement.to);
                 }
-                editor.replaceRange(replacement.newLink, replacement.from, replacement.to);
             }
-        }
 
-        const createdCount = processedFiles.size;
-        if (createdCount === 0) {
-            new Notice(`Error processing image: ${lastErrorMessage ?? "Unknown error"}`);
-            return;
-        }
+            const createdCount = processedFiles.size;
+            if (createdCount === 0) {
+                new Notice(`Error processing image: ${lastErrorMessage ?? "Unknown error"}`);
+                return;
+            }
 
-        const issueParts: string[] = [];
-        if (skippedCount > 0) issueParts.push(`${skippedCount} skipped`);
-        if (failedCount > 0) issueParts.push(`${failedCount} failed`);
-        if (skippedReplacements > 0) issueParts.push(`${skippedReplacements} link${skippedReplacements === 1 ? "" : "s"} not replaced because editor changed`);
-        const suffix = issueParts.length > 0 ? ` (${issueParts.join(", ")})` : "";
+            const issueParts: string[] = [];
+            if (skippedCount > 0) issueParts.push(`${skippedCount} skipped`);
+            if (failedCount > 0) issueParts.push(`${failedCount} failed`);
+            if (skippedReplacements > 0) issueParts.push(`${skippedReplacements} link${skippedReplacements === 1 ? "" : "s"} not replaced because editor changed`);
+            const suffix = issueParts.length > 0 ? ` (${issueParts.join(", ")})` : "";
 
-        if (createdCount === 1) {
-            const onlyFile = Array.from(processedFiles.values())[0];
-            new Notice(`Image successfully processed: ${onlyFile?.name ?? ""}${suffix}`);
-        } else {
-            new Notice(`Processed ${createdCount} images${suffix}.`);
+            if (createdCount === 1) {
+                const onlyFile = Array.from(processedFiles.values())[0];
+                new Notice(`Image successfully processed: ${onlyFile?.name ?? ""}${suffix}`);
+            } else {
+                new Notice(`Processed ${createdCount} images${suffix}.`);
+            }
+        } finally {
+            window.clearTimeout(progressTimer);
+            progress.notice?.hide();
+            this.isProcessing = false;
         }
     }
 
