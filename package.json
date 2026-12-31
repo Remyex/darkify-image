@@ -1,7 +1,7 @@
 {
 	"name": "darkify-image",
 	"version": "1.0.0",
-	"description": "Invert image colors or remove black backgrounds directly inside Obsidian notes for Dark Mode.",
+	"description": "Invert image colors (with optional hue preservation) or remove black and white backgrounds inside Obsidian notes.",
 	"main": "main.js",
 	"type": "module",
 	"author": "Remyex <191717111+Remyex@users.noreply.github.com>",

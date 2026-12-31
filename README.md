@@ -1,6 +1,6 @@
 # Darkify Image
 
-A lightweight, mobile-friendly Obsidian plugin that prepares images for Dark Mode directly inside your notes — invert colors or remove black backgrounds without opening an external editor.
+A lightweight, mobile-friendly Obsidian plugin that prepares images directly inside your notes — invert colors (classic RGB or hue-preserving) or remove black and white backgrounds without opening an external editor.
 
 ## Why use this?
 
