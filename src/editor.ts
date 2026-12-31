@@ -23,9 +23,37 @@ export interface EditorLinksResult {
 export function getLinksFromEditor(editor: Editor): EditorLinksResult {
 	const selection = editor.getSelection();
 	if (selection) {
+		const from = editor.getCursor('from');
+		const to = editor.getCursor('to');
+		const selectedLinks = extractLinks(selection);
+
+		if (selectedLinks.length > 0) {
+			return {
+				links: selectedLinks,
+				baseOffset: editor.posToOffset(from),
+				fromSelection: true,
+			};
+		}
+
+		// Obsidian may auto-select the word under the pointer on right-click.
+		// If a single-line selection contains no complete link, check if it sits inside one.
+		if (from.line === to.line) {
+			const lineText = editor.getLine(from.line);
+			const enclosingLink = extractLinks(lineText).find(
+				(link) => link.start <= from.ch && to.ch <= link.end,
+			);
+			if (enclosingLink) {
+				return {
+					links: [enclosingLink],
+					baseOffset: editor.posToOffset({ line: from.line, ch: 0 }),
+					fromSelection: false,
+				};
+			}
+		}
+
 		return {
-			links: extractLinks(selection),
-			baseOffset: editor.posToOffset(editor.getCursor('from')),
+			links: [],
+			baseOffset: editor.posToOffset(from),
 			fromSelection: true,
 		};
 	}
