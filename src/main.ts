@@ -1,8 +1,7 @@
 // noinspection JSUnusedGlobalSymbols,JSIgnoredPromiseFromCall
 import {Plugin, TFile, MarkdownView, Notice} from "obsidian";
+import {buildLink, extractLinks, isExternalUrl, pickTargetLink, resolveRebuiltPath} from "./links";
 
-const IMAGE_REGEX = /(!?)\[(.*?)]\((.*?)\)/;
-const WIKI_IMAGE_LINK_REGEX = /(!?)\[\[(.*?)]]/;
 const SUPPORTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 
 type ImageAction =
@@ -90,55 +89,18 @@ export default class EditPicture extends Plugin {
             return;
         }
 
-        const mdMatch = selection.match(IMAGE_REGEX);
-        const wikiMatch = selection.match(WIKI_IMAGE_LINK_REGEX);
+        const links = extractLinks(selection);
+        const targetLink = pickTargetLink(links, SUPPORTED_EXTENSIONS);
 
-        if (!mdMatch && !wikiMatch) {
+        if (!targetLink) {
             new Notice("No valid image link found in the selection.");
             return;
         }
 
-        let imagePath = "";
-        let newLinkBuilder: (newPath: string, newFileName: string) => string;
-        let originalMatchText = "";
+        const {imagePath, raw: originalMatchText} = targetLink;
 
-        if (mdMatch) {
-            originalMatchText = mdMatch[0];
-            const excl = mdMatch[1] ?? "!";
-            const altText = mdMatch[2] ?? "";
-            const rawTarget = mdMatch[3] ?? "";
-            const spaceIndex = rawTarget.indexOf(" ");
-            const targetPath = spaceIndex !== -1 ? rawTarget.substring(0, spaceIndex) : rawTarget;
-            const trailing = spaceIndex !== -1 ? rawTarget.substring(spaceIndex) : "";
-            const cleanedTarget = targetPath.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
-            const hashIndex = cleanedTarget.indexOf("#");
-            imagePath = hashIndex !== -1 ? cleanedTarget.substring(0, hashIndex) : cleanedTarget;
-            const subpath = hashIndex !== -1 ? cleanedTarget.substring(hashIndex) : "";
-
-            try {
-                imagePath = decodeURIComponent(imagePath);
-            } catch {
-                // Ignore decoding failure
-            }
-            newLinkBuilder = (newPath: string) => `${excl}[${altText}](${newPath.replace(/ /g, "%20")}${subpath}${trailing})`;
-
-        } else if (wikiMatch) {
-            originalMatchText = wikiMatch[0];
-            const excl = wikiMatch[1] ?? "!";
-            const rawTarget = wikiMatch[2] ?? "";
-            const pipeIndex = rawTarget.indexOf("|");
-            const targetPath = pipeIndex !== -1 ? rawTarget.substring(0, pipeIndex) : rawTarget;
-            const trailing = pipeIndex !== -1 ? rawTarget.substring(pipeIndex) : "";
-            const cleanedTarget = targetPath.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
-            const hashIndex = cleanedTarget.indexOf("#");
-            imagePath = hashIndex !== -1 ? cleanedTarget.substring(0, hashIndex) : cleanedTarget;
-            const subpath = hashIndex !== -1 ? cleanedTarget.substring(hashIndex) : "";
-
-            newLinkBuilder = (newPath: string, newFileName: string) => {
-                const target = imagePath.includes("/") ? newPath : newFileName;
-                return `${excl}[[${target}${subpath}${trailing}]]`;
-            };
-        } else {
+        if (isExternalUrl(imagePath)) {
+            new Notice("Remote images are not supported. Only local vault images can be processed.");
             return;
         }
 
@@ -158,10 +120,19 @@ export default class EditPicture extends Plugin {
                 const {buffer: processedBuffer, ext: actualExt} = await this.processImageNative(arrayBuffer, ext, action);
                 const newFilePath = this.generateNewFilePath(file, actualExt);
                 const newFileName = newFilePath.substring(newFilePath.lastIndexOf("/") + 1);
-                await this.app.vault.createBinary(newFilePath, processedBuffer);
+                const createdFile = await this.app.vault.createBinary(newFilePath, processedBuffer);
 
                 if (replaceLink) {
-                    const newLink = newLinkBuilder(newFilePath, newFileName);
+                    const rebuiltTarget = resolveRebuiltPath(
+                        imagePath,
+                        newFileName,
+                        createdFile.path,
+                        (candidate) => {
+                            const resolved = this.app.metadataCache.getFirstLinkpathDest(candidate, currentFilePath);
+                            return !resolved || resolved.path === createdFile.path;
+                        }
+                    );
+                    const newLink = buildLink(targetLink, rebuiltTarget);
                     const cursorFrom = editor.getCursor("from");
                     const cursorTo = editor.getCursor("to");
                     let replaced = false;
